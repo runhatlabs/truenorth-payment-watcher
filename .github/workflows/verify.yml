@@ -39,7 +39,7 @@ jobs:
           txid=$("${rpc[@]}" -rpcwallet=sender sendtoaddress "$receiver" 0.12345678)
 
           watch=(python3 watch_payments.py --network regtest --wallet watcher --address "$receiver"
-                 --confirmations 2 --once --from-height 102 --cli "$bin/truenorth-cli" --datadir "$data")
+                 --confirmations 2 --once --from-height 101 --cli "$bin/truenorth-cli" --datadir "$data")
           pending=$("${watch[@]}")
           echo "$pending"
           [[ "$pending" == *"$txid"* && "$pending" == *"confirmations=0"* ]]
