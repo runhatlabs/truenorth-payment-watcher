@@ -1,0 +1,71 @@
+name: Verify payment watcher
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Run unit tests
+        run: python3 -m unittest -v
+      - name: Verify against TrueNorth Core
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive=truenorth-v30.5.6-linux-x86_64.tar.gz
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://github.com/truenorth-project/truenorth/releases/download/v30.5.6/$archive" \
+            --output "$RUNNER_TEMP/$archive"
+          echo "bf697cd7623382ea3664aaad35266518f2d7212befe3bb57f79772fd53253f9f  $RUNNER_TEMP/$archive" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/truenorth-v30.5.6-linux-x86_64/bin"
+          data="$(mktemp -d)"
+          rpc=("$bin/truenorth-cli" -regtest "-datadir=$data")
+          trap '"${rpc[@]}" stop >/dev/null 2>&1 || true' EXIT
+
+          "$bin/truenorthd" -regtest "-datadir=$data" -listen=0 -fallbackfee=0.0002 -daemonwait
+          "${rpc[@]}" createwallet sender
+          "${rpc[@]}" createwallet watcher
+          miner=$("${rpc[@]}" -rpcwallet=sender getnewaddress)
+          receiver=$("${rpc[@]}" -rpcwallet=watcher getnewaddress)
+          "${rpc[@]}" generatetoaddress 101 "$miner" >/dev/null
+          txid=$("${rpc[@]}" -rpcwallet=sender sendtoaddress "$receiver" 0.12345678)
+
+          watch=(python3 watch_payments.py --network regtest --wallet watcher --address "$receiver"
+                 --confirmations 2 --once --from-height 102 --cli "$bin/truenorth-cli" --datadir "$data")
+          pending=$("${watch[@]}")
+          echo "$pending"
+          [[ "$pending" == *"$txid"* && "$pending" == *"confirmations=0"* ]]
+
+          "${rpc[@]}" generatetoaddress 2 "$miner" >/dev/null
+          confirmed=$("${watch[@]}")
+          echo "$confirmed"
+          [[ "$confirmed" == *"$txid"* && "$confirmed" == *"target reached (2)"* ]]
+          [[ "$confirmed" == *"amount=0.12345678 tNORTH confirmations=2"* ]]
+
+          # Testnet4 uses a separate data directory and wallet.
+          test_data="$(mktemp -d)"
+          test_rpc=("$bin/truenorth-cli" -testnet4 "-datadir=$test_data")
+          trap '"${test_rpc[@]}" stop >/dev/null 2>&1 || true; "${rpc[@]}" stop >/dev/null 2>&1 || true' EXIT
+          "$bin/truenorthd" -testnet4 "-datadir=$test_data" -listen=0 -daemonwait
+          "${test_rpc[@]}" createwallet test-watcher
+          test_address=$("${test_rpc[@]}" -rpcwallet=test-watcher getnewaddress)
+          for attempt in {1..36}; do
+            info=$("${test_rpc[@]}" getblockchaininfo)
+            if jq -e '.chain == "testnet4" and (.initialblockdownload | not) and (.blocks == .headers)' <<<"$info" >/dev/null; then
+              python3 watch_payments.py --network testnet4 --wallet test-watcher \
+                --address "$test_address" --once --cli "$bin/truenorth-cli" --datadir "$test_data"
+              exit 0
+            fi
+            sleep 5
+          done
+          "${test_rpc[@]}" getblockchaininfo
+          echo "Testnet4 did not sync in time" >&2
+          exit 1
