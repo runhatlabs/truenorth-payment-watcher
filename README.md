@@ -6,7 +6,7 @@ Requires Python 3.9 or later, with only the standard library, and a running, syn
 
 ## Try it on testnet4
 
-The commands below are for PowerShell. On Linux or macOS, use `python3` if `python` is unavailable. Start a testnet4 node and check sync in a separate terminal. Wait until `initialblockdownload` is `false`, and check that `blocks` matches `headers`.
+Start a testnet4 node in one terminal and check sync from a second terminal. Wait until `initialblockdownload` is `false` and `blocks` matches `headers`.
 
 ```powershell
 truenorthd -testnet4
@@ -42,6 +42,24 @@ python watch_payments.py --network mainnet --wallet shop-watch --address $receiv
 ```
 
 Check that the import returns `success: true` before sharing the address with customers. `timestamp='now'` is for new addresses. For older payments, use an earlier Unix timestamp in the descriptor import and ensure the node has the corresponding block data for the rescan.
+
+## Bash quick start
+
+For Linux or macOS, run `truenorthd -testnet4` in one terminal, then use Bash in the second.
+
+```bash
+truenorth-cli -testnet4 getblockchaininfo
+truenorth-cli -testnet4 createwallet tn-demo
+receive=$(truenorth-cli -testnet4 -rpcwallet=tn-demo getnewaddress)
+python3 watch_payments.py --network testnet4 --wallet tn-demo --address "$receive" --confirmations 2
+```
+
+For mainnet, start `truenorthd` with the loaded wallet named `shop`, then run:
+
+```bash
+receive=$(truenorth-cli -rpcwallet=shop getnewaddress)
+python3 watch_payments.py --network mainnet --wallet shop --address "$receive" --confirmations 6
+```
 
 ## Polling and restart behavior
 
