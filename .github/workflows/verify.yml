@@ -10,12 +10,12 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 18
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Run unit tests
         run: python3 -m unittest -v
-      - name: Verify against TrueNorth Core
+      - name: Verify pending and confirmed payments on regtest
         shell: bash
         run: |
           set -euo pipefail
@@ -50,14 +50,19 @@ jobs:
           [[ "$confirmed" == *"$txid"* && "$confirmed" == *"target reached (2)"* ]]
           [[ "$confirmed" == *"amount=0.12345678 tNORTH confirmations=2"* ]]
 
-          # Testnet4 uses a separate data directory and wallet.
+      - name: Check the public testnet4 connection
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/truenorth-v30.5.6-linux-x86_64/bin"
           test_data="$(mktemp -d)"
           test_rpc=("$bin/truenorth-cli" -testnet4 "-datadir=$test_data")
-          trap '"${test_rpc[@]}" stop >/dev/null 2>&1 || true; "${rpc[@]}" stop >/dev/null 2>&1 || true' EXIT
+          trap '"${test_rpc[@]}" stop >/dev/null 2>&1 || true' EXIT
           "$bin/truenorthd" -testnet4 "-datadir=$test_data" -listen=0 -daemonwait
           "${test_rpc[@]}" createwallet test-watcher
           test_address=$("${test_rpc[@]}" -rpcwallet=test-watcher getnewaddress)
-          for attempt in {1..36}; do
+          for attempt in {1..180}; do
             info=$("${test_rpc[@]}" getblockchaininfo)
             if jq -e '.chain == "testnet4" and (.initialblockdownload | not) and (.blocks == .headers)' <<<"$info" >/dev/null; then
               python3 watch_payments.py --network testnet4 --wallet test-watcher \
